@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lead Assessment Platform</title>
+    <style>
+      :root {
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        color: #1a1a1a;
+        line-height: 1.45;
+      }
+      body {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 1.25rem;
+      }
+      h1 {
+        font-size: 1.5rem;
+        margin-bottom: 0.5rem;
+      }
+      h2 {
+        font-size: 1.15rem;
+        margin: 1.75rem 0 0.5rem;
+      }
+      #userForm {
+        display: grid;
+        gap: 0.5rem;
+        grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+        align-items: end;
+      }
+      #userForm input {
+        padding: 0.5rem 0.6rem;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+      }
+      #userForm button[type="submit"] {
+        grid-column: 1 / -1;
+        max-width: 200px;
+        padding: 0.55rem 1rem;
+        border-radius: 6px;
+        border: none;
+        background: #0d47a1;
+        color: #fff;
+        cursor: pointer;
+      }
+      #userForm button[type="submit"]:disabled {
+        opacity: 0.65;
+        cursor: not-allowed;
+      }
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        align-items: center;
+        margin: 0.75rem 0 0.5rem;
+      }
+      .toolbar button,
+      .toolbar a.button {
+        padding: 0.45rem 0.85rem;
+        border-radius: 6px;
+        border: 1px solid #ccc;
+        background: #f5f5f5;
+        cursor: pointer;
+        text-decoration: none;
+        color: inherit;
+        font-size: 0.9rem;
+      }
+      .toolbar a.button.primary {
+        background: #1565c0;
+        color: #fff;
+        border-color: #1565c0;
+      }
+      #formError {
+        display: none;
+        color: #b00020;
+        margin: 0.5rem 0;
+      }
+      #formStatus {
+        display: none;
+        color: #0a5;
+        margin: 0.5rem 0;
+      }
+      .table-wrap {
+        overflow-x: auto;
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        max-height: 70vh;
+        overflow-y: auto;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.85rem;
+      }
+      th,
+      td {
+        border-bottom: 1px solid #eee;
+        padding: 0.5rem 0.6rem;
+        text-align: left;
+        vertical-align: top;
+      }
+      th {
+        position: sticky;
+        top: 0;
+        background: #fafafa;
+        z-index: 1;
+        font-weight: 600;
+      }
+      tr:hover td {
+        background: #f9fcff;
+      }
+      .cell-muted {
+        color: #555;
+        max-width: 14rem;
+      }
+      .cell-long {
+        max-width: 16rem;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .cell-score {
+        max-width: 4rem;
+        font-variant-numeric: tabular-nums;
+      }
+      .hint {
+        font-size: 0.9rem;
+        color: #555;
+        margin: 0 0 0.5rem;
+        max-width: 52rem;
+      }
+      .badge {
+        display: inline-block;
+        padding: 0.15rem 0.45rem;
+        border-radius: 4px;
+        font-size: 0.8rem;
+        background: #e3f2fd;
+      }
+      .empty-state {
+        padding: 1rem;
+        color: #666;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Lead Assessment Platform</h1>
+    <p>Submit a lead; enrichment runs in the background. Your insights appear in the table below when ready.</p>
+
+    <form id="userForm">
+      <input type="text" name="first_name" placeholder="First name" required />
+      <input type="text" name="last_name" placeholder="Last name" required />
+      <input type="email" name="email" placeholder="Email" required />
+      <input type="text" name="company" placeholder="Company" />
+      <input type="text" name="city" placeholder="City" />
+      <input type="text" name="state" placeholder="State" />
+      <input type="text" name="address" placeholder="Address" />
+      <input type="text" name="country" placeholder="Country" />
+      <button type="submit">Submit lead</button>
+    </form>
+
+    <p id="formError"></p>
+    <p id="formStatus"></p>
+
+    <h2>Saved leads &amp; insights</h2>
+    <p class="hint">
+      Columns mirror your export. Long fields are clipped here for readability — download the CSV for the full outreach body and all fields.
+    </p>
+    <div class="toolbar">
+      <button type="button" id="refreshBtn">Refresh table</button>
+      <a class="button primary" id="downloadCsv" href="/leads.csv" download>Download CSV</a>
+    </div>
+    <div class="table-wrap">
+      <table id="leadsTable">
+        <thead>
+          <tr id="leadsTableHeadRow"></tr>
+        </thead>
+        <tbody id="leadsTableBody"></tbody>
+      </table>
+      <div id="leadsEmpty" class="empty-state" style="display: none">No leads yet. Submit one above.</div>
+    </div>
+
+    <script>
+      const form = document.getElementById("userForm");
+      const formError = document.getElementById("formError");
+      const formStatus = document.getElementById("formStatus");
+      const submitBtn = form.querySelector("button[type='submit']");
+      const refreshBtn = document.getElementById("refreshBtn");
+      const leadsBody = document.getElementById("leadsTableBody");
+      const leadsHeadRow = document.getElementById("leadsTableHeadRow");
+      const leadsEmpty = document.getElementById("leadsEmpty");
+      const leadsTable = document.getElementById("leadsTable");
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+      /** Same order as CSV_FIELDNAMES in app.py (preview truncates long cells). */
+      const LEAD_COLUMNS = [
+        { key: "score", label: "Score", maxChars: null, cellClass: "cell-score" },
+        { key: "score_reasoning", label: "Score reasoning", maxChars: 500, cellClass: "cell-long" },
+        { key: "outreach_subject", label: "Outreach subject", maxChars: 300, cellClass: "cell-long" },
+        { key: "outreach_body", label: "Outreach body", maxChars: 1000, cellClass: "cell-long" },
+        { key: "lead_summary", label: "Lead summary", maxChars: 600, cellClass: "cell-long" },
+        { key: "priority_level", label: "Priority level", maxChars: 36, cellClass: "cell-muted" },
+        { key: "sales_rep_insights", label: "Sales rep insights", maxChars: 1000, cellClass: "cell-long" },
+        { key: "first_name", label: "First name", maxChars: 24, cellClass: "cell-muted" },
+        { key: "last_name", label: "Last name", maxChars: 24, cellClass: "cell-muted" },
+        { key: "email", label: "Email", maxChars: 36, cellClass: "cell-muted" },
+      ];
+
+      (function buildTableHeader() {
+        leadsHeadRow.textContent = "";
+        for (const col of LEAD_COLUMNS) {
+          const th = document.createElement("th");
+          th.textContent = col.label;
+          leadsHeadRow.appendChild(th);
+        }
+      })();
+
+      function showFormError(message) {
+        formError.textContent = message;
+        formError.style.display = message ? "block" : "none";
+      }
+
+      function clearFormError() {
+        showFormError("");
+      }
+
+      function showFormStatus(message) {
+        formStatus.textContent = message;
+        formStatus.style.display = message ? "block" : "none";
+      }
+
+      function clearFormStatus() {
+        showFormStatus("");
+      }
+
+      function setLoadingState(isLoading) {
+        submitBtn.disabled = isLoading;
+        submitBtn.textContent = isLoading ? "Submitting…" : "Submit lead";
+      }
+
+      function validateFormData(formData) {
+        const firstName = (formData.first_name || "").trim();
+        const lastName = (formData.last_name || "").trim();
+        const email = (formData.email || "").trim().toLowerCase();
+        if (!firstName) return "First name is required.";
+        if (!lastName) return "Last name is required.";
+        if (!emailRegex.test(email)) return "Please enter a valid email address.";
+        return null;
+      }
+
+      function td(text, className) {
+        const cell = document.createElement("td");
+        cell.textContent = text == null ? "" : String(text);
+        if (className) cell.className = className;
+        return cell;
+      }
+
+      function truncate(str, max) {
+        const s = str == null ? "" : String(str);
+        if (s.length <= max) return s;
+        return s.slice(0, max) + "…";
+      }
+
+      async function loadLeads() {
+        try {
+          const response = await fetch("/api/leads");
+          if (!response.ok) throw new Error("Failed to load leads");
+          const data = await response.json();
+          const leads = data.leads || [];
+          leadsBody.textContent = "";
+          if (leads.length === 0) {
+            leadsTable.style.display = "none";
+            leadsEmpty.style.display = "block";
+            return;
+          }
+          leadsTable.style.display = "";
+          leadsEmpty.style.display = "none";
+          for (const lead of leads) {
+            const tr = document.createElement("tr");
+            for (const col of LEAD_COLUMNS) {
+              let value = lead[col.key];
+              if (col.maxChars != null) {
+                value = truncate(value, col.maxChars);
+              } else {
+                value = value == null ? "" : String(value);
+              }
+              tr.appendChild(td(value, col.cellClass || ""));
+            }
+            leadsBody.appendChild(tr);
+          }
+        } catch (e) {
+          console.error(e);
+          showFormError("Could not refresh the leads table.");
+        }
+      }
+
+      /**
+       * Poll until the newest row for this email has enrichment fields, or timeout.
+       */
+      async function pollUntilLeadVisible(email) {
+        const normalized = email.trim().toLowerCase();
+        const deadline = Date.now() + 240000;
+        const intervalMs = 2500;
+        while (Date.now() < deadline) {
+          const response = await fetch(
+            "/api/leads?email=" + encodeURIComponent(normalized)
+          );
+          if (!response.ok) break;
+          const data = await response.json();
+          const rows = data.leads || [];
+          const latest = rows[0];
+          if (
+            latest &&
+            String(latest.email || "")
+              .trim()
+              .toLowerCase() === normalized &&
+            (String(latest.score_reasoning || "").trim() ||
+              String(latest.lead_summary || "").trim())
+          ) {
+            await loadLeads();
+            showFormStatus(
+              "Enrichment finished — your lead appears at the top of the table."
+            );
+            return;
+          }
+          await new Promise((r) => setTimeout(r, intervalMs));
+        }
+        await loadLeads();
+        showFormStatus(
+          'Still processing or timed out. Use "Refresh table" or try again in a minute.'
+        );
+      }
+
+      refreshBtn.addEventListener("click", () => {
+        clearFormError();
+        loadLeads();
+      });
+
+      document.addEventListener("DOMContentLoaded", () => {
+        loadLeads();
+      });
+
+      form.addEventListener("submit", async function (e) {
+        e.preventDefault();
+        try {
+          setLoadingState(true);
+          const formData = Object.fromEntries(new FormData(this).entries());
+          const validationError = validateFormData(formData);
+          if (validationError) {
+            showFormError(validationError);
+            clearFormStatus();
+            setLoadingState(false);
+            return;
+          }
+          formData.first_name = formData.first_name.trim();
+          formData.last_name = formData.last_name.trim();
+          const submittedEmail = formData.email.trim().toLowerCase();
+          formData.email = submittedEmail;
+          clearFormError();
+          showFormStatus("Submitting lead and starting background enrichment…");
+
+          const response = await fetch("/submit", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(formData),
+          });
+
+          if (!response.ok) {
+            let errorMessage = "Request failed (" + response.status + ")";
+            try {
+              const errorJson = await response.json();
+              if (Array.isArray(errorJson.details) && errorJson.details.length) {
+                errorMessage = errorJson.details.join(" ");
+              } else if (errorJson.error) {
+                errorMessage = errorJson.error;
+              }
+            } catch (_) {
+              const t = await response.text();
+              if (t) errorMessage = t;
+            }
+            showFormError(errorMessage);
+            throw new Error(errorMessage);
+          }
+
+          const result = await response.json();
+          if (result.status === "processing") {
+            clearFormError();
+            showFormStatus(
+              "Lead accepted. Waiting for enrichment (this can take a minute)…"
+            );
+            pollUntilLeadVisible(submittedEmail);
+          } else if (result.message === "Saved successfully") {
+            clearFormError();
+            showFormStatus("Lead saved.");
+            loadLeads();
+          } else {
+            showFormError("Unexpected response from server.");
+            clearFormStatus();
+          }
+        } catch (err) {
+          console.error("Form submission error:", err);
+        } finally {
+          setLoadingState(false);
+        }
+      });
+    </script>
+  </body>
+</html>
