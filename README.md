@@ -1,4 +1,4 @@
-# Lead Assessment Platform
+# Lead Assessment Tool
 
 A Flask-based web application that automatically enriches, scores, and generates outreach content for inbound leads — using a pipeline of public and commercial APIs and a Groq-hosted LLM.
 
